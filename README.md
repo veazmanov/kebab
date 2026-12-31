@@ -48,6 +48,9 @@ ln -s "$PWD/kebab" ~/.local/bin/kebab
 script once, and the script goes through the folder and stops. Nothing stays
 running in between, and it doesn't matter which browser or app saved the file.
 
+A new file can keep its old name for about 10 seconds, because launchd waits that
+long between runs. In a hurry? Type `kebab` and it happens at once.
+
 macOS blocks background scripts from Downloads without asking. So `install` also
 makes a tiny app, `~/Applications/Kebab.app`, that does nothing but run the
 script. The permission you give is for that app only, not for all of Python.
