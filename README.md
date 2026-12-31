@@ -22,8 +22,8 @@ cd kebab
 
 Look at the `-n` list first: turning it on also renames what's already in
 Downloads, and there is no undo. Keep the folder where it is afterwards,
-because macOS runs the script from there. macOS may ask whether Python can
-access your Downloads folder.
+because macOS runs the script from there. If macOS asks whether Kebab may access
+your Downloads folder, click Allow.
 
 `./kebab uninstall` turns it off.
 
@@ -47,6 +47,10 @@ ln -s "$PWD/kebab" ~/.local/bin/kebab
 (`WatchPaths`). Whenever something in the folder changes, launchd runs the
 script once, and the script goes through the folder and stops. Nothing stays
 running in between, and it doesn't matter which browser or app saved the file.
+
+macOS blocks background scripts from Downloads without asking. So `install` also
+makes a tiny app, `~/Applications/Kebab.app`, that does nothing but run the
+script. The permission you give is for that app only, not for all of Python.
 
 For each file, the script:
 

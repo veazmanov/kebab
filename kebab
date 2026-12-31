@@ -10,13 +10,14 @@
 Never overwrites: if a name is taken, it adds -2, -3 and so on.
 Skips folders, hidden files and unfinished downloads.
 """
-import os, plistlib, re, subprocess, sys, unicodedata
+import os, plistlib, re, shlex, shutil, subprocess, sys, unicodedata
 from pathlib import Path
 
 DOWNLOADS = Path.home() / 'Downloads'
 LABEL = 'net.vjbe.kebab'
 PLIST = Path.home() / f'Library/LaunchAgents/{LABEL}.plist'
 LOG = Path.home() / 'Library/Logs/kebab.log'
+APP = Path.home() / 'Applications/Kebab.app'
 UNFINISHED = {'.crdownload', '.part', '.partial', '.download'}
 
 
@@ -50,22 +51,53 @@ def rename(f, dry_run=False):
     print(f'{f.name}  ->  {new.name}', flush=True)
 
 
+def build_app():
+    """macOS keeps background scripts out of Downloads without asking. An app does
+    get to ask, so this makes a tiny one that runs this script. The permission is
+    then for Kebab alone, not for every Python script on the Mac."""
+    script = f'/usr/bin/python3 {shlex.quote(str(Path(__file__).resolve()))} >> {shlex.quote(str(LOG))} 2>&1 || true'
+    quoted = script.replace('\\', '\\\\').replace('"', '\\"')
+    APP.parent.mkdir(exist_ok=True)
+    if APP.exists():
+        shutil.rmtree(APP)
+    subprocess.run(['osacompile', '-o', str(APP), '-e', f'do shell script "{quoted}"'], check=True)
+    info = APP / 'Contents/Info.plist'
+    settings = plistlib.loads(info.read_bytes())
+    settings.update({
+        'CFBundleIdentifier': LABEL,
+        'CFBundleName': 'Kebab',
+        'LSUIElement': True,  # no icon in the Dock
+        'NSDownloadsFolderUsageDescription': 'Kebab renames your downloads to kebab-case.',
+    })
+    info.write_bytes(plistlib.dumps(settings))
+    subprocess.run(['codesign', '--force', '--sign', '-', str(APP)], check=True, stderr=subprocess.DEVNULL)
+
+
+def stop():
+    subprocess.run(['launchctl', 'bootout', f'gui/{os.getuid()}/{LABEL}'], stderr=subprocess.DEVNULL)
+
+
 def install():
+    stop()
+    build_app()
+    program = plistlib.loads((APP / 'Contents/Info.plist').read_bytes())['CFBundleExecutable']
     PLIST.parent.mkdir(parents=True, exist_ok=True)
     PLIST.write_bytes(plistlib.dumps({
         'Label': LABEL,
-        'ProgramArguments': ['/usr/bin/python3', str(Path(__file__).resolve())],
+        'ProgramArguments': [str(APP / 'Contents/MacOS' / program)],
         'WatchPaths': [str(DOWNLOADS)],
-        'StandardOutPath': str(LOG), 'StandardErrorPath': str(LOG),
+        'RunAtLoad': True,  # so macOS asks for permission now, not at the next download
     }))
-    subprocess.run(['launchctl', 'bootout', f'gui/{os.getuid()}/{LABEL}'], stderr=subprocess.DEVNULL)
     subprocess.run(['launchctl', 'bootstrap', f'gui/{os.getuid()}', str(PLIST)], check=True)
-    print(f'Watching {DOWNLOADS}. Every rename is listed in {LOG}')
+    print(f'Watching {DOWNLOADS}. If macOS asks whether Kebab may access it, click Allow.')
+    print(f'Every rename is listed in {LOG}')
 
 
 def uninstall():
-    subprocess.run(['launchctl', 'bootout', f'gui/{os.getuid()}/{LABEL}'], stderr=subprocess.DEVNULL)
+    stop()
     PLIST.unlink(missing_ok=True)
+    if APP.exists():
+        shutil.rmtree(APP)
     print('Stopped.')
 
 
