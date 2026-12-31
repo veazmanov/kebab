@@ -2,9 +2,9 @@
 """kebab: rename files to kebab-case.
 
     kebab FILE...     rename these files
-    kebab             rename everything in ~/Downloads
+    kebab             rename everything in ~/Downloads and ~/Desktop
     kebab -n [FILE]   only show what would change
-    kebab install     do it automatically whenever something lands in ~/Downloads
+    kebab install     do it automatically whenever something lands in either folder
     kebab uninstall   stop doing that
 
 Never overwrites: if a name is taken, it adds -2, -3 and so on.
@@ -13,7 +13,7 @@ Skips folders, hidden files and unfinished downloads.
 import os, plistlib, re, shlex, shutil, subprocess, sys, unicodedata
 from pathlib import Path
 
-DOWNLOADS = Path.home() / 'Downloads'
+FOLDERS = [Path.home() / 'Downloads', Path.home() / 'Desktop']
 LABEL = 'net.vjbe.kebab'
 PLIST = Path.home() / f'Library/LaunchAgents/{LABEL}.plist'
 LOG = Path.home() / 'Library/Logs/kebab.log'
@@ -51,8 +51,16 @@ def rename(f, dry_run=False):
     print(f'{f.name}  ->  {new.name}', flush=True)
 
 
+def files_in(folder):
+    try:
+        return sorted(folder.iterdir())
+    except OSError as e:  # no permission, say: still do the other folder
+        print(f'Skipped {folder}: {e.strerror}', file=sys.stderr, flush=True)
+        return []
+
+
 def build_app():
-    """macOS keeps background scripts out of Downloads without asking. An app does
+    """macOS keeps background scripts out of these folders without asking. An app does
     get to ask, so this makes a tiny one that runs this script. The permission is
     then for Kebab alone, not for every Python script on the Mac."""
     script = f'/usr/bin/python3 {shlex.quote(str(Path(__file__).resolve()))} >> {shlex.quote(str(LOG))} 2>&1 || true'
@@ -68,6 +76,7 @@ def build_app():
         'CFBundleName': 'Kebab',
         'LSUIElement': True,  # no icon in the Dock
         'NSDownloadsFolderUsageDescription': 'Kebab renames your downloads to kebab-case.',
+        'NSDesktopFolderUsageDescription': 'Kebab renames the files on your desktop to kebab-case.',
     })
     info.write_bytes(plistlib.dumps(settings))
     subprocess.run(['codesign', '--force', '--sign', '-', str(APP)], check=True, stderr=subprocess.DEVNULL)
@@ -85,11 +94,11 @@ def install():
     PLIST.write_bytes(plistlib.dumps({
         'Label': LABEL,
         'ProgramArguments': [str(APP / 'Contents/MacOS' / program)],
-        'WatchPaths': [str(DOWNLOADS)],
-        'RunAtLoad': True,  # so macOS asks for permission now, not at the next download
+        'WatchPaths': [str(folder) for folder in FOLDERS],
+        'RunAtLoad': True,  # so macOS asks for permission now, not at the next file
     }))
     subprocess.run(['launchctl', 'bootstrap', f'gui/{os.getuid()}', str(PLIST)], check=True)
-    print(f'Watching {DOWNLOADS}. If macOS asks whether Kebab may access it, click Allow.')
+    print(f'Watching {" and ".join(map(str, FOLDERS))}. If macOS asks whether Kebab may access them, click Allow.')
     print(f'Every rename is listed in {LOG}')
 
 
@@ -111,7 +120,7 @@ def main():
         uninstall()
     else:
         dry_run = '-n' in args
-        files = [Path(a) for a in args if a != '-n'] or sorted(DOWNLOADS.iterdir())
+        files = [Path(a) for a in args if a != '-n'] or [f for folder in FOLDERS for f in files_in(folder)]
         for f in files:
             try:
                 rename(f, dry_run)

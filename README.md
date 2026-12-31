@@ -1,6 +1,6 @@
 # kebab
 
-Renames everything that lands in your Downloads folder to kebab-case, on a Mac.
+Renames everything that lands in your Downloads folder or on your Desktop to kebab-case, on a Mac.
 
 ```
 Weber 1946 Science as a Vocation.pdf  ->  weber-1946-science-as-a-vocation.pdf
@@ -21,9 +21,9 @@ cd kebab
 ```
 
 Look at the `-n` list first: turning it on also renames what's already in
-Downloads, and there is no undo. Keep the folder where it is afterwards,
+both folders, and there is no undo. Keep the folder where it is afterwards,
 because macOS runs the script from there. If macOS asks whether Kebab may access
-your Downloads folder, click Allow.
+your Downloads or Desktop folder, click Allow.
 
 `./kebab uninstall` turns it off.
 
@@ -32,7 +32,7 @@ your Downloads folder, click Allow.
 ```sh
 kebab FILE...      # rename these files
 kebab -n FILE...   # only show what would change
-kebab              # rename everything in ~/Downloads
+kebab              # rename everything in ~/Downloads and ~/Desktop
 ```
 
 To run it from anywhere, link it into a folder on your `PATH`:
@@ -44,14 +44,14 @@ ln -s "$PWD/kebab" ~/.local/bin/kebab
 ## How it works
 
 `install` gives macOS's launchd a small job that watches `~/Downloads`
-(`WatchPaths`). Whenever something in the folder changes, launchd runs the
-script once, and the script goes through the folder and stops. Nothing stays
+and `~/Desktop` (`WatchPaths`). Whenever something in either folder changes,
+launchd runs the script once, and the script goes through both and stops. Nothing stays
 running in between, and it doesn't matter which browser or app saved the file.
 
 A new file can keep its old name for about 10 seconds, because launchd waits that
 long between runs. In a hurry? Type `kebab` and it happens at once.
 
-macOS blocks background scripts from Downloads without asking. So `install` also
+macOS blocks background scripts from these folders without asking. So `install` also
 makes a tiny app, `~/Applications/Kebab.app`, that does nothing but run the
 script. The permission you give is for that app only, not for all of Python.
 
