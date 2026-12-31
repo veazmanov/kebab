@@ -1,0 +1,91 @@
+#!/usr/bin/python3
+"""kebab: rename files to kebab-case.
+
+    kebab FILE...     rename these files
+    kebab             rename everything in ~/Downloads
+    kebab -n [FILE]   only show what would change
+    kebab install     do it automatically whenever something lands in ~/Downloads
+    kebab uninstall   stop doing that
+
+Never overwrites: if a name is taken, it adds -2, -3 and so on.
+Skips folders, hidden files and unfinished downloads.
+"""
+import os, plistlib, re, subprocess, sys, unicodedata
+from pathlib import Path
+
+DOWNLOADS = Path.home() / 'Downloads'
+LABEL = 'net.vjbe.kebab'
+PLIST = Path.home() / f'Library/LaunchAgents/{LABEL}.plist'
+LOG = Path.home() / 'Library/Logs/kebab.log'
+UNFINISHED = {'.crdownload', '.part', '.partial', '.download'}
+
+
+def split(name):
+    """('paper v2', '.pdf'); .tar.gz and the like stay together."""
+    m = re.match(r'(.+?)(\.tar\.\w+|\.[^.\s]{1,10})$', name)
+    return m.groups() if m else (name, '')
+
+
+def kebab(name):
+    stem, ext = split(unicodedata.normalize('NFC', name))
+    stem = re.sub(r"['’]", '', stem.lower())
+    stem = re.sub(r'[\W_]+', '-', stem).strip('-')
+    return stem or 'file', ext.lower()
+
+
+def rename(f, dry_run=False):
+    if f.is_symlink() or not f.is_file() or f.name.startswith('.') or f.suffix.lower() in UNFINISHED:
+        return
+    if f.stat().st_size == 0:  # Firefox holds the name with an empty file while downloading
+        return
+    stem, ext = kebab(f.name)
+    new, n = f.with_name(stem + ext), 2
+    if new.name == unicodedata.normalize('NFC', f.name):
+        return
+    # (samefile: on a Mac, Paper.pdf and paper.pdf are the same file)
+    while new.exists() and not new.samefile(f):
+        new, n = f.with_name(f'{stem}-{n}{ext}'), n + 1
+    if not dry_run:
+        f.rename(new)
+    print(f'{f.name}  ->  {new.name}', flush=True)
+
+
+def install():
+    PLIST.parent.mkdir(parents=True, exist_ok=True)
+    PLIST.write_bytes(plistlib.dumps({
+        'Label': LABEL,
+        'ProgramArguments': ['/usr/bin/python3', str(Path(__file__).resolve())],
+        'WatchPaths': [str(DOWNLOADS)],
+        'StandardOutPath': str(LOG), 'StandardErrorPath': str(LOG),
+    }))
+    subprocess.run(['launchctl', 'bootout', f'gui/{os.getuid()}/{LABEL}'], stderr=subprocess.DEVNULL)
+    subprocess.run(['launchctl', 'bootstrap', f'gui/{os.getuid()}', str(PLIST)], check=True)
+    print(f'Watching {DOWNLOADS}. Every rename is listed in {LOG}')
+
+
+def uninstall():
+    subprocess.run(['launchctl', 'bootout', f'gui/{os.getuid()}/{LABEL}'], stderr=subprocess.DEVNULL)
+    PLIST.unlink(missing_ok=True)
+    print('Stopped.')
+
+
+def main():
+    args = sys.argv[1:]
+    if args in (['-h'], ['--help']):
+        print(__doc__.strip())
+    elif args == ['install']:
+        install()
+    elif args == ['uninstall']:
+        uninstall()
+    else:
+        dry_run = '-n' in args
+        files = [Path(a) for a in args if a != '-n'] or sorted(DOWNLOADS.iterdir())
+        for f in files:
+            try:
+                rename(f, dry_run)
+            except FileNotFoundError:
+                pass  # moved away in the meantime
+
+
+if __name__ == '__main__':
+    main()
