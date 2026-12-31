@@ -1,4 +1,4 @@
-# 🥙 kebab
+# 🍢 kebab
 
 Renames everything that lands in your Downloads folder or on your Desktop to kebab-case, on a Mac.
 
